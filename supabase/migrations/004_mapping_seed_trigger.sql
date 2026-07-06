@@ -20,7 +20,10 @@ begin
     (new.id, 'exact',    'doc_type',  'RI',        null, 'include',       'RI row — map me',                     70),
     (new.id, 'exact',    'doc_type',  'SO',        null, 'include',       'Sales Order — map me',                60),
     (new.id, 'exact',    'doc_type',  'RM',        null, 'include',       'Rebate/Credit',                       50),
-    (new.id, 'exact',    'doc_type',  'SR',        null, 'include',       'Sales Return — map me',               40);
+    (new.id, 'exact',    'doc_type',  'SR',        null, 'include',       'Sales Return — map me',               40),
+    (new.id, 'contains', 'remarks',  'MONTHLY POS SUPPORT', null, 'include', 'Monthly POS Support Fee',           35),
+    (new.id, 'contains', 'remarks',  'PCP SUPPORT',         null, 'include', 'PCP Support',                       34),
+    (new.id, 'contains', 'remarks',  'QUICK BOOKS',         null, 'include', 'QuickBooks Integration',            33);
   return new;
 end;
 $$;
