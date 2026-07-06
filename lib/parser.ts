@@ -1,4 +1,4 @@
-export type DocType = 'SO' | 'RM' | 'RU' | 'RI' | 'SR' | string
+export type DocType = 'SO' | 'RM' | 'RU' | 'RI' | 'SR' | 'RR' | string
 
 export type RowCategory =
   | 'sales_order'
@@ -6,6 +6,7 @@ export type RowCategory =
   | 'carry_forward'
   | 'adv_ff_fee'
   | 'sales_return'
+  | 'recurring_charge'
   | 'needs_review'
 
 export interface ReportHeader {
@@ -89,6 +90,7 @@ function inferCategory(remarks: string, docType: string): RowCategory {
   if (docType === 'SO') return 'sales_order'
   if (docType === 'RM') return 'rebate_credit'
   if (docType === 'SR') return 'sales_return'
+  if (docType === 'RR') return 'recurring_charge'
   return 'needs_review'
 }
 
@@ -125,7 +127,7 @@ export function parseHeader(lines: string[]): ReportHeader | null {
 }
 
 // Known doc type tokens
-const DOC_TYPES = new Set(['SO', 'RM', 'RU', 'RI', 'SR', 'SB', 'RB'])
+const DOC_TYPES = new Set(['SO', 'RM', 'RU', 'RI', 'SR', 'RR', 'SB', 'RB'])
 
 // The raw text from pdfjs comes as a single space-joined line per page.
 // We need to split it into logical report rows.
