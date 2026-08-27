@@ -100,9 +100,9 @@ function isCarryForward(remarks: string, docType: string): boolean {
 
 // Extracts the prior report date from a carry-forward remark.
 // e.g. "unapplied D.D. 6-11-26" → "6/11/26"
-//      "unapplied D.D.6-4-26"   → "6/4/26"
+//      "unapplied D.D. 8/20/26" → "8/20/26"
 export function extractPriorReportDate(remarks: string): string | null {
-  const m = remarks.match(/(\d{1,2})-(\d{1,2})-(\d{2,4})/)
+  const m = remarks.match(/(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})/)
   if (!m) return null
   return `${m[1]}/${m[2]}/${m[3]}`
 }
