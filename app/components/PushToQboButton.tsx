@@ -30,6 +30,7 @@ export default function PushToQboButton({ uploadId }: { uploadId: string }) {
   const [ready, setReady] = useState<boolean | null>(null)
   const [alreadyPushed, setAlreadyPushed] = useState(false)
   const [pushing, setPushing] = useState(false)
+  const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -55,13 +56,23 @@ export default function PushToQboButton({ uploadId }: { uploadId: string }) {
     return () => { cancelled = true }
   }, [uploadId])
 
+  function startConfirm(e: React.MouseEvent) {
+    e.preventDefault()
+    e.stopPropagation()
+    setError(null)
+    setConfirming(true)
+  }
+
+  function cancelConfirm(e: React.MouseEvent) {
+    e.preventDefault()
+    e.stopPropagation()
+    setConfirming(false)
+  }
+
   async function push(e: React.MouseEvent) {
     e.preventDefault()
     e.stopPropagation()
-    const confirmMsg = alreadyPushed
-      ? 'Update the existing Journal Entry in QuickBooks with these changes? This edits the transaction already posted there.'
-      : 'Push this Journal Entry to QuickBooks? This will create a real transaction.'
-    if (!confirm(confirmMsg)) return
+    setConfirming(false)
     setPushing(true)
     setError(null)
     const previewRes = await fetch(`/api/qbo/preview/${uploadId}`)
@@ -91,17 +102,49 @@ export default function PushToQboButton({ uploadId }: { uploadId: string }) {
 
   return (
     <div className="flex flex-col items-end gap-1">
-      <button
-        onClick={push}
-        disabled={pushing}
-        className={`text-white text-xs px-3 py-1 rounded-full disabled:opacity-50 whitespace-nowrap ${
-          alreadyPushed ? 'bg-purple-600 hover:bg-purple-700' : 'bg-green-600 hover:bg-green-700'
-        }`}
-      >
-        {pushing
-          ? (alreadyPushed ? 'Updating…' : 'Pushing…')
-          : (alreadyPushed ? 'Re-push to QuickBooks' : 'Push to QuickBooks')}
-      </button>
+      {confirming ? (
+        <div
+          data-testid="qbo-push-confirm-prompt"
+          className="flex flex-col items-end gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2"
+        >
+          <span className="text-amber-900 text-xs max-w-56 text-right">
+            {alreadyPushed
+              ? 'Update the existing Journal Entry in QuickBooks? This edits the transaction already posted there.'
+              : 'Push this Journal Entry to QuickBooks? This creates a real transaction.'}
+          </span>
+          <div className="flex gap-2">
+            <button
+              onClick={cancelConfirm}
+              data-testid="qbo-push-cancel"
+              className="text-xs px-3 py-1 rounded-full border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 whitespace-nowrap"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={push}
+              data-testid="qbo-push-confirm"
+              className={`text-white text-xs px-3 py-1 rounded-full whitespace-nowrap ${
+                alreadyPushed ? 'bg-purple-600 hover:bg-purple-700' : 'bg-green-600 hover:bg-green-700'
+              }`}
+            >
+              {alreadyPushed ? 'Confirm re-push' : 'Confirm push'}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          onClick={startConfirm}
+          disabled={pushing}
+          data-testid="qbo-push"
+          className={`text-white text-xs px-3 py-1 rounded-full disabled:opacity-50 whitespace-nowrap ${
+            alreadyPushed ? 'bg-purple-600 hover:bg-purple-700' : 'bg-green-600 hover:bg-green-700'
+          }`}
+        >
+          {pushing
+            ? (alreadyPushed ? 'Updating…' : 'Pushing…')
+            : (alreadyPushed ? 'Re-push to QuickBooks' : 'Push to QuickBooks')}
+        </button>
+      )}
       {error && <span className="text-red-600 text-xs max-w-48 text-right">{error}</span>}
     </div>
   )

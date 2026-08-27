@@ -198,6 +198,7 @@ export default function ReportDetailPage() {
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
   const [pushing, setPushing] = useState(false)
+  const [confirmingPush, setConfirmingPush] = useState(false)
   const [pushResult, setPushResult] = useState<{ ok: boolean; message: string; txnId?: string; intuitTid?: string } | null>(null)
   const [saving, setSaving] = useState(false)
   const [edits, setEdits] = useState<Record<string, Partial<LineItem>>>({})
@@ -233,6 +234,7 @@ export default function ReportDetailPage() {
     setPreviewError(null)
     setPreview(null)
     setPushResult(null)
+    setConfirmingPush(false)
     const res = await fetch(`/api/qbo/preview/${id}`)
     const json = await res.json()
     if (!res.ok) {
@@ -244,13 +246,7 @@ export default function ReportDetailPage() {
   }
 
   async function pushToQbo() {
-    const isProd = (preview?._environment as string | undefined) === 'production'
-    const isRepush = upload.status === 'pushed'
-    const envLabel = isProd ? 'your live QuickBooks company' : 'QuickBooks sandbox'
-    const confirmMsg = isRepush
-      ? `Update the existing Journal Entry in ${envLabel} with these changes? This edits the transaction already posted there.`
-      : `Push this Journal Entry to ${envLabel}? This will create a${isProd ? ' real' : ''} transaction.`
-    if (!confirm(confirmMsg)) return
+    setConfirmingPush(false)
     setPushing(true)
     setPushResult(null)
     const res = await fetch(`/api/qbo/push/${id}`, { method: 'POST' })
@@ -580,10 +576,11 @@ export default function ReportDetailPage() {
               >
                 {previewLoading ? 'Loading…' : 'Preview Journal Entry'}
               </button>
-              {preview && (
+              {preview && !confirmingPush && (
                 <button
-                  onClick={pushToQbo}
+                  onClick={() => setConfirmingPush(true)}
                   disabled={pushing}
+                  data-testid="qbo-push"
                   className={`text-white text-sm px-4 py-2 rounded disabled:opacity-50 ${
                     upload.status === 'pushed' ? 'bg-purple-600 hover:bg-purple-700' : 'bg-green-600 hover:bg-green-700'
                   }`}
@@ -596,6 +593,41 @@ export default function ReportDetailPage() {
                 </button>
               )}
             </div>
+
+            {preview && confirmingPush && (
+              <div
+                data-testid="qbo-push-confirm-prompt"
+                className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3"
+              >
+                <p className="text-sm text-amber-900">
+                  {upload.status === 'pushed'
+                    ? `Update the existing Journal Entry in ${preview._environment === 'production' ? 'your live QuickBooks company' : 'QuickBooks sandbox'} with these changes? This edits the transaction already posted there.`
+                    : `Push this Journal Entry to ${preview._environment === 'production' ? 'your live QuickBooks company' : 'QuickBooks sandbox'}? This will create a${preview._environment === 'production' ? ' real' : ''} transaction.`}
+                </p>
+                <div className="mt-3 flex gap-3">
+                  <button
+                    onClick={pushToQbo}
+                    disabled={pushing}
+                    data-testid="qbo-push-confirm"
+                    className={`text-white text-sm px-4 py-2 rounded disabled:opacity-50 ${
+                      upload.status === 'pushed' ? 'bg-purple-600 hover:bg-purple-700' : 'bg-green-600 hover:bg-green-700'
+                    }`}
+                  >
+                    {pushing
+                      ? (upload.status === 'pushed' ? 'Updating…' : 'Pushing…')
+                      : upload.status === 'pushed' ? 'Confirm re-push' : 'Confirm push'}
+                  </button>
+                  <button
+                    onClick={() => setConfirmingPush(false)}
+                    disabled={pushing}
+                    data-testid="qbo-push-cancel"
+                    className="text-sm px-4 py-2 rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
 
             {previewError && (
               <div className="mt-3 bg-red-50 border border-red-200 rounded-lg px-4 py-3 text-sm text-red-700">
