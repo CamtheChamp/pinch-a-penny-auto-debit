@@ -1,4 +1,4 @@
-import { parseAmount, parseDate, parseReport } from '../lib/parser'
+import { parseAmount, parseDate, parseReport, extractPriorReportDate } from '../lib/parser'
 
 // Raw text extracted from the 4 sample PDFs via pdfjs-dist
 const PDF1_TEXT = `R03989   Run   Date   6/15/26   TIME: 14:24:44   P R E A U T H O R I Z E D   D E B I T   Page No:   1 Customer   Doc   Doc   Pmt   Invoice   Due   Discount   Open   Discount   Net Amount Number   Remarks   Type   Number   Term   Date   Date   Due Date   Amount   Available   Due Pinch A Penny #144 144   unapplied D.D. 6-11-26   RU   73444   6/11/26   6/11/26   6/11/26   1,224.64-   1,224.64- 144   21258924 (Sales Order)   SO   2807507   )   6/07/26   6/16/26   6/15/26   1,668.51   83.42   1,585.09 144   21258932 (Sales Order)   SO   2807508   )   6/07/26   6/16/26   6/15/26   190.46   8.90   181.56 144   21258932 (Sales Order)   SO   2807508   )   6/07/26   6/16/26   6/15/26   16,912.60   845.64   16,066.96 144   21267521 (Sales Order)   SR   2808629   )   6/09/26   6/18/26   6/17/26   264.98-   13.26-   251.72- 144   ADV/FF FEES   RI   2810592   12   6/15/26   6/16/26   0/00/00   7,369.31   7,369.31 144   061326 PS-OF-020 REBATE   RM   2810937   )   6/13/26   6/13/26   6/13/26   2,710.37-   2,710.37- CUSTOMER TOTAL   21,940.89   924.70   21,016.19`
@@ -131,6 +131,59 @@ describe('parseReport - carry-forward', () => {
     const { lineItems } = parseReport(PDF3_TEXT)
     const cf = lineItems.filter((i) => i.isCarryForward)
     expect(cf.length).toBeGreaterThanOrEqual(1)
+  })
+})
+
+// ─── Prior report date extraction ────────────────────────────────────────────
+// The prerequisite chain is driven entirely by this date: if it comes back null,
+// pdf_uploads.prerequisite_date stays null and the chain resolver never runs,
+// so the report silently never links to its predecessor.
+
+describe('extractPriorReportDate', () => {
+  it('parses dash-separated dates', () => {
+    expect(extractPriorReportDate('unapplied D.D. 6-11-26')).toBe('6/11/26')
+  })
+
+  it('parses dash-separated dates with no space after D.D.', () => {
+    expect(extractPriorReportDate('unapplied D.D.6-4-26')).toBe('6/4/26')
+  })
+
+  it('parses slash-separated dates', () => {
+    expect(extractPriorReportDate('Unapplied D.D. 8/20/26')).toBe('8/20/26')
+  })
+
+  it('parses slash-separated dates with no space after D.D.', () => {
+    expect(extractPriorReportDate('Unapplied D.D.8/6/26')).toBe('8/6/26')
+  })
+
+  it('preserves single-digit month and day as written', () => {
+    expect(extractPriorReportDate('Unapplied D.D. 8/6/26')).toBe('8/6/26')
+  })
+
+  it('handles a 4-digit year', () => {
+    expect(extractPriorReportDate('Unapplied D.D. 8/20/2026')).toBe('8/20/2026')
+  })
+
+  it('returns null when there is no date', () => {
+    expect(extractPriorReportDate('Unapplied D.D.')).toBeNull()
+  })
+})
+
+describe('parseReport - prior report date flows through to line items', () => {
+  // Same row as PDF2 but with the slash date format seen in newer reports.
+  const SLASH_FORMAT = PDF2_TEXT.replace('unapplied D.D. 6-8-26', 'Unapplied D.D. 6/8/26')
+
+  it('populates priorReportDate for dash-format carry-forward rows', () => {
+    const { lineItems } = parseReport(PDF2_TEXT)
+    const cf = lineItems.find((i) => i.isCarryForward)
+    expect(cf?.priorReportDate).toBe('6/8/26')
+  })
+
+  it('populates priorReportDate for slash-format carry-forward rows', () => {
+    const { lineItems } = parseReport(SLASH_FORMAT)
+    const cf = lineItems.find((i) => i.isCarryForward)
+    expect(cf?.isCarryForward).toBe(true)
+    expect(cf?.priorReportDate).toBe('6/8/26')
   })
 })
 

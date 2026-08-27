@@ -12,7 +12,11 @@ export function normalizeReportDate(date: string | null | undefined): string | n
     return date.trim()
   }
 
-  return `${monthNumber}/${dayNumber}/${year}`
+  // Compare on a 2-digit year so "8/20/2026" and "8/20/26" are the same report.
+  // These reports are always current-century, so the last two digits are enough.
+  const normalizedYear = /^\d{4}$/.test(year.trim()) ? year.trim().slice(-2) : year.trim()
+
+  return `${monthNumber}/${dayNumber}/${normalizedYear}`
 }
 
 export function sameReportDate(a: string | null | undefined, b: string | null | undefined): boolean {
