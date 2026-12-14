@@ -13,7 +13,7 @@ Patio & Spa Store #144; that store's data now lives under its own account like a
 - **Framework**: Next.js 16 (App Router), TypeScript, React 19
 - **Styling**: Tailwind CSS v4 — use `@import "tailwindcss"` in globals.css, `@tailwindcss/postcss` in postcss.config.mjs. Theme colors/fonts/radius overridden via `@theme` in `app/globals.css` (Fluent/SharePoint-style palette) — change the look by editing those tokens, not per-component classes.
 - **Auth**: Supabase Auth, Google OAuth provider, via `@supabase/ssr`. Invite-only — enforced by an `ALLOWED_EMAILS` allowlist checked in `app/auth/callback/route.ts`.
-- **Database**: Supabase (Postgres) — project "CamtheChamp's Project" (`qonhadvvgfegdituotbw`), region us-west-2. RLS **enabled** on all 9 tables.
+- **Database**: Supabase (Postgres) — project "CamtheChamp's Project" (`qonhadvvgfegdituotbw`), region us-west-2. RLS **enabled** on all 9 accounting tables (per-user) and on every workspace/task table (per-workspace, migration 007).
 - **ORM**: `@supabase/supabase-js`, accessed via per-request clients in `lib/supabase-server.ts` (server) / `lib/supabase-browser.ts` (browser) — see Multi-Tenancy section below.
 - **PDF extraction**: `unpdf` (serverless-safe pdfjs wrapper — NOT pdf-parse, NOT pdfjs-dist directly)
 - **Testing**: Jest + ts-jest, config in `jest.config.js` (CommonJS — ts-node not installed)
@@ -32,6 +32,19 @@ Every user-scoped table has a `user_id` column, NOT NULL, with an RLS policy gat
 The highest-risk spot for a missed filter is anything that looks up a record by something OTHER than its own id (e.g. matching a report by run date, or a QBO connection by realm) — those are exactly the queries that silently leak across tenants if the `user_id` filter is forgotten. `lib/report-chain.ts`'s `findUploadIdByRunDate` and everything in `lib/qbo-auth.ts` are the two places this bit us during the original migration; both now take/use a `userId` parameter explicitly.
 
 New users are seeded with their own copy of the 7 default `accounting_mappings` rows via a Postgres trigger (`seed_default_mappings()`, migration 004) on `auth.users` insert — not application code. If a Google identity already existed in this Supabase project (e.g. from a different app sharing the same project), no insert fires and no seed happens; backfill manually if that occurs.
+
+### Workspaces & Tasks tenancy (read this before touching any `task_*` / `workspace_*` query)
+The Tasks module (Asana replacement, migration `007_workspaces_tasks.sql`) uses a **second, different** tenancy model. The 9 accounting tables above stay per-user; task data is **shared** by every active member of a workspace (~10 store staff in one workspace).
+- Task tables (`task_projects`, `task_sections`, `tasks`, `task_followers`, `task_comments`, `task_attachments`, `task_activity`) all carry `workspace_id` and have select/insert/update/delete RLS policies using the security-definer `is_workspace_member(workspace_id)` (comment edits/deletes: author or admin; activity edits/deletes: admin). They have **no** `user_id` column — never filter them by `user_id`.
+- Same defense-in-depth rule as `user_id`: resolve the workspace first, then every task `select` needs `.eq('workspace_id', ws.id)` and every insert/upsert sets `workspace_id: ws.id`:
+  `const ws = await getActiveWorkspace(supabase, user); if (!ws) return Response.json({ error: 'No workspace' }, { status: 403 })` (`lib/workspace.ts`).
+- People columns (`assignee_member_id`, `author_member_id`, `created_by_member_id`, `completed_by_member_id`, followers' `member_id`) reference `workspace_members.id`, **not** `auth.users` — use `ws.memberId` for the current user. `workspace_members.user_id` is nullable: placeholder members (imported former employees, not-yet-signed-in staff) keep task history intact.
+- Child rows are pinned to their parent's workspace by composite FKs `(workspace_id, x_id) → parent(workspace_id, id)`, so a cross-workspace reference fails at the DB even if app code forgets a filter.
+- Attachments live in the private Storage bucket `task-attachments`; object keys **must** start with `<workspace_id>/` (Storage RLS checks the first path segment, and `task_attachments.storage_path` has a CHECK for it). Build keys with `taskAttachmentPath()`.
+- Upserts from the Asana import key on `asana_gid` (unique on workspaces, members, projects, sections, tasks, comments, attachments, activity).
+- **Membership**: `workspace_invites(email)` rows are accepted on first sign-in by the `accept_workspace_invites()` RPC (called from `/auth/callback`), which claims a placeholder member with the same email or creates one. Sign-in is allowed if the email is in `ALLOWED_EMAILS` **or** the user has an active membership afterwards. Workspaces are created by hand in SQL (no insert policy); members/invites are managed by owner/admin roles.
+- **Accounting gate**: `user_profiles.accounting_enabled` (default `false` for new users; migration 007 backfilled `true` for every user that existed then). `middleware.ts` returns 403 on accounting APIs/pages (`lib/access.ts` `isAccountingPath`) and redirects `/` to `/tasks` for task-only users; `NavRail` hides accounting links. Users cannot change their own flag (no write policy) — set it in SQL. Adding a new accounting page/API? Add its path to `isAccountingPath` and its test.
+- **Email sign-in**: magic links (Supabase email OTP) land on `/auth/callback`, which accepts both `?code=` (PKCE, same browser) and `?token_hash=&type=` (cross-device; requires the customized Magic Link email template). No extra public path is needed.
 
 ### Safety
 **Never flip `QBO_ENVIRONMENT` to `production` or push real transactions without explicit approval.** `QBO_ENVIRONMENT` is a single global deployment-level setting (not per-tenant) — every tenant's OAuth connection hits whichever Intuit API host this deployment is configured for, but each still connects their own distinct `realm_id`/company. The preview/push flow requires:
@@ -75,9 +88,11 @@ Every API route must have `export const dynamic = 'force-dynamic'` to prevent bu
 | `lib/qbo-auth.ts` | `getValidAccessToken(userId)` — checks expiry, auto-refreshes, throws `QboAuthError` |
 | `lib/report-chain.ts` | Resolves full carry-forward prerequisite chains, scoped by `userId` |
 | `lib/report-dates.ts` | Normalizes report dates so `6/8/26` matches `6/08/26` |
-| `middleware.ts` | Auth gate — redirects unauthenticated requests to `/login`; public allowlist for `/login`, `/auth/callback`, `/eula`, `/privacy`, `/api/qbo/callback` |
-| `app/login/page.tsx` + `GoogleSignInButton.tsx` | Sign-in page |
-| `app/auth/callback/route.ts` | Exchanges OAuth code for session, enforces `ALLOWED_EMAILS` |
+| `lib/workspace.ts` | `getActiveWorkspace(supabase, user)`, `hasAccountingAccess`, `taskAttachmentPath` — Tasks tenancy |
+| `lib/access.ts` | Pure gate helpers: `isAllowedEmail`, `isAccountingPath`, `parseEmailOtpType` (tested in `__tests__/access.test.ts`) |
+| `middleware.ts` | Auth gate — redirects unauthenticated requests to `/login`; public allowlist for `/login`, `/auth/callback`, `/eula`, `/privacy`, `/api/qbo/callback`; 403s accounting paths for users without `accounting_enabled` |
+| `app/login/page.tsx` + `GoogleSignInButton.tsx` + `MagicLinkForm.tsx` | Sign-in page (Google or emailed magic link) |
+| `app/auth/callback/route.ts` | Exchanges OAuth/PKCE code or verifies magic-link `token_hash`, accepts workspace invites, enforces `ALLOWED_EMAILS` OR membership |
 | `app/components/UserMenu.tsx` | Header email + sign-out |
 | `app/components/NavRail.tsx` | Left nav rail (Fluent-style shell) |
 | `app/components/AccountPicker.tsx` | Searchable QBO account dropdown — portal-rendered so it isn't clipped by table overflow |
@@ -99,6 +114,12 @@ Every API route must have `export const dynamic = 'force-dynamic'` to prevent bu
 | `app/mappings/page.tsx` | Mapping rules CRUD, inline edit of field/type/value/priority |
 | `app/settings/page.tsx` | QBO connection, Bank/AP account, AP vendor, discount adjustment settings |
 | `app/audit/page.tsx` | Audit log with event-type filter chips |
+| `lib/tasks.ts` | Pure Tasks helpers: due-date buckets (store time zone), ordering positions, `completeTask` (spawns the next repeat), search planning, PATCH whitelist/validation (tested in `__tests__/tasks.test.ts`) |
+| `lib/tasks-api.ts` | Server plumbing for every `/api/tasks` route: `requireWorkspace()` (401/403), column lists, `logActivity`, `addFollowers` |
+| `app/api/tasks/**` | Workspace-scoped Tasks API: projects, sections, tasks (complete/reopen/repeat), comments, followers, attachments (signed direct-to-Storage upload, then register), search, My Tasks, members, invites |
+| `app/tasks/page.tsx`, `my/`, `settings/` | Tasks pages (project board, My Tasks, members & invites) — thin server entries over `app/tasks/_components/TasksApp.tsx` |
+| `app/tasks/_components/` | Client UI: `ProjectView` (sections, quick add, drag reorder), `TaskDetail` (side panel / full screen on phones), `photo.ts` (shrinks photos to 1600px JPEG before upload) |
+| `app/manifest.ts`, `app/icon.svg`, `app/apple-icon.tsx` | PWA: "Add to Home Screen" for staff phones (public paths in `middleware.ts`) |
 
 ---
 

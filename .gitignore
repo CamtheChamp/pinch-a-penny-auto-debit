@@ -17,3 +17,7 @@ jest.config.ts.bak
 tsconfig.tsbuildinfo
 
 .vercel
+
+# Asana export output (customer PII) must never be committed
+asana-export/
+AsanaExport/

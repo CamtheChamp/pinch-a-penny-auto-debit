@@ -1,4 +1,5 @@
 import GoogleSignInButton from './GoogleSignInButton'
+import MagicLinkForm from './MagicLinkForm'
 
 export default async function LoginPage({
   searchParams,
@@ -20,11 +21,24 @@ export default async function LoginPage({
 
         {error === 'not_authorized' && (
           <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 text-sm text-red-700">
-            This Google account is not authorized to access this application.
+            This account is not authorized to access this application. Ask your manager for an invite.
+          </div>
+        )}
+        {error === 'link_expired' && (
+          <div className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 text-sm text-amber-800">
+            That sign-in link has expired or was already used. Request a new one below.
           </div>
         )}
 
         <GoogleSignInButton />
+
+        <div className="flex items-center gap-3 text-xs text-gray-400">
+          <span className="flex-1 border-t border-gray-200" />
+          or sign in with email
+          <span className="flex-1 border-t border-gray-200" />
+        </div>
+
+        <MagicLinkForm />
       </div>
     </div>
   )

@@ -2,11 +2,21 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import type { ReactNode } from 'react'
 
-const navLinks = [
+interface NavLink {
+  href: string
+  label: string
+  icon: ReactNode
+  /** Accounting (QuickBooks) page — hidden unless user_profiles.accounting_enabled. */
+  accounting: boolean
+}
+
+const navLinks: NavLink[] = [
   {
     href: '/',
     label: 'Upload',
+    accounting: true,
     icon: (
       <path d="M12 4v10m0-10 4 4m-4-4-4 4M5 16v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
     ),
@@ -14,6 +24,7 @@ const navLinks = [
   {
     href: '/reports',
     label: 'Reports',
+    accounting: true,
     icon: (
       <>
         <rect x="5" y="3.5" width="14" height="17" rx="1.5" strokeWidth="1.6" />
@@ -24,6 +35,7 @@ const navLinks = [
   {
     href: '/mappings',
     label: 'Mappings',
+    accounting: true,
     icon: (
       <path d="M4 7h6m4 0h6M4 12h16M4 17h6m4 0h6M4 7a1 1 0 1 0 2 0 1 1 0 1 0-2 0Zm14 0a1 1 0 1 0 2 0 1 1 0 1 0-2 0ZM4 17a1 1 0 1 0 2 0 1 1 0 1 0-2 0Zm14 0a1 1 0 1 0 2 0 1 1 0 1 0-2 0Z" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
     ),
@@ -31,6 +43,7 @@ const navLinks = [
   {
     href: '/settings',
     label: 'QBO Settings',
+    accounting: true,
     icon: (
       <>
         <circle cx="12" cy="12" r="2.75" strokeWidth="1.6" />
@@ -41,20 +54,34 @@ const navLinks = [
   {
     href: '/audit',
     label: 'Audit Log',
+    accounting: true,
     icon: (
       <path d="M6 4h9l4 4v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm9 0v4h4M9 13h6M9 16.5h6" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
     ),
   },
+  {
+    href: '/tasks',
+    label: 'Tasks',
+    accounting: false,
+    icon: (
+      <>
+        <rect x="4" y="4" width="16" height="16" rx="2" strokeWidth="1.6" />
+        <path d="m8.5 12.2 2.4 2.4 4.6-5" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+      </>
+    ),
+  },
 ]
 
-export default function NavRail() {
+export default function NavRail({ accountingEnabled, tasksEnabled }: { accountingEnabled: boolean; tasksEnabled: boolean }) {
   const pathname = usePathname()
+  const links = navLinks.filter((l) => (l.accounting ? accountingEnabled : tasksEnabled))
+  if (links.length === 0) return null
 
   return (
     <>
       <nav className="hidden md:flex w-56 shrink-0 flex-col bg-white border-r border-gray-200 py-4">
-        {navLinks.map((l) => {
-          const active = pathname === l.href
+        {links.map((l) => {
+          const active = l.href === '/' ? pathname === '/' : pathname === l.href || pathname.startsWith(l.href + '/')
           return (
             <Link
               key={l.href}
@@ -74,8 +101,8 @@ export default function NavRail() {
       </nav>
 
       <nav className="md:hidden flex overflow-x-auto bg-white border-b border-gray-200 px-2">
-        {navLinks.map((l) => {
-          const active = pathname === l.href
+        {links.map((l) => {
+          const active = l.href === '/' ? pathname === '/' : pathname === l.href || pathname.startsWith(l.href + '/')
           return (
             <Link
               key={l.href}
