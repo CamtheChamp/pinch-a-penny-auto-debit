@@ -47,6 +47,14 @@ export default function TasksApp({ view }: { view: TasksView }) {
 
   const taskId = params.get('task')
 
+  // The panel outlives ?task= briefly so it can slide out (also on the phone's
+  // back button). Switching straight from one task to another doesn't re-slide.
+  const [panel, setPanel] = useState<{ id: string; open: boolean; animate: boolean } | null>(null)
+  useEffect(() => {
+    if (taskId) setPanel((p) => ({ id: taskId, open: true, animate: !p || !p.open }))
+    else setPanel((p) => (p ? { ...p, open: false } : null))
+  }, [taskId])
+
   const openTask = useCallback(
     (id: string | null) => {
       const p = new URLSearchParams(params.toString())
@@ -108,7 +116,16 @@ export default function TasksApp({ view }: { view: TasksView }) {
         {view === 'search' && <SearchView />}
       </div>
 
-      {taskId && <TaskDetail key={taskId} id={taskId} onClose={() => openTask(null)} />}
+      {panel && (
+        <TaskDetail
+          key={panel.id}
+          id={panel.id}
+          open={panel.open}
+          animateIn={panel.animate}
+          onClose={() => openTask(null)}
+          onExited={() => setPanel((p) => (p && !p.open ? null : p))}
+        />
+      )}
     </TasksContext.Provider>
   )
 }

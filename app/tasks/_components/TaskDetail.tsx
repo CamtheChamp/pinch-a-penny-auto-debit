@@ -17,7 +17,36 @@ type Changes = Partial<Pick<TaskFull, 'title' | 'notes' | 'assignee_member_id' |
   completed?: boolean
 }
 
-export default function TaskDetail({ id, onClose }: { id: string; onClose: () => void }) {
+const SLIDE_MS = 280
+
+export default function TaskDetail({
+  id,
+  open,
+  animateIn,
+  onClose,
+  onExited,
+}: {
+  id: string
+  open: boolean
+  animateIn: boolean
+  onClose: () => void
+  onExited: () => void
+}) {
+  // Slide in on mount (unless switching from another open task), slide out
+  // when `open` turns false, then tell the parent to unmount.
+  const [shown, setShown] = useState(!animateIn)
+  const exitedRef = useRef(onExited)
+  exitedRef.current = onExited
+  useEffect(() => {
+    if (!open) {
+      setShown(false)
+      const t = setTimeout(() => exitedRef.current(), SLIDE_MS)
+      return () => clearTimeout(t)
+    }
+    const raf = requestAnimationFrame(() => requestAnimationFrame(() => setShown(true)))
+    return () => cancelAnimationFrame(raf)
+  }, [open])
+
   const { members, memberById, projectById, workspace, openTask, refresh, today } = useTasks()
   const [d, setD] = useState<TaskDetailData | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -70,9 +99,17 @@ export default function TaskDetail({ id, onClose }: { id: string; onClose: () =>
   const assignable = members.filter((m) => m.active || m.id === t?.assignee_member_id)
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end">
-      <div className="hidden md:block flex-1 bg-black/25" onClick={onClose} />
-      <aside className="w-full md:w-[560px] h-full bg-white shadow-2xl flex flex-col" aria-label="Task details">
+    <div className={`fixed inset-0 z-40 flex justify-end ${open ? '' : 'pointer-events-none'}`}>
+      <div
+        className={`hidden md:block flex-1 bg-black/25 transition-opacity duration-300 motion-reduce:transition-none ${shown ? 'opacity-100' : 'opacity-0'}`}
+        onClick={onClose}
+      />
+      <aside
+        className={`w-full md:w-[560px] h-full bg-white shadow-2xl flex flex-col will-change-transform transition-transform duration-[280ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none ${
+          shown ? 'translate-x-0' : 'translate-x-full'
+        }`}
+        aria-label="Task details"
+      >
         <header className="flex items-center gap-2 px-3 h-14 border-b border-gray-200 shrink-0">
           <button onClick={onClose} className="p-2 rounded hover:bg-gray-100" aria-label="Close">
             <Icon className="w-5 h-5 md:hidden">{icons.back}</Icon>
