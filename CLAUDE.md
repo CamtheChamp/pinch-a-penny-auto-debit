@@ -218,4 +218,4 @@ vercel --prod --yes
 
 Production URL: https://pinch-a-penny-auto-debit.vercel.app
 
-See `progress.md` for the current handoff/status snapshot.
+See `progress.md` for the current handoff/status snapshot. `AGENTS.md` mirrors this file for other agents (Codex); keep both in sync.
