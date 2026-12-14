@@ -52,17 +52,24 @@ export default function ProjectView() {
       const p = new URLSearchParams(params.toString())
       p.set('project', id)
       p.delete('task')
+      p.delete('newProject')
       router.replace(`${pathname}?${p}`, { scroll: false })
     },
     [params, pathname, router],
   )
 
+  // "New project" in the nav links here with ?newProject=1.
+  const wantsNewProject = params.get('newProject') === '1'
+  useEffect(() => {
+    if (wantsNewProject) setNewProject((v) => v ?? '')
+  }, [wantsNewProject])
+
   // No project in the URL → the last one used, else the first.
   useEffect(() => {
-    if (projectId || !activeProjects.length) return
+    if (projectId || wantsNewProject || !activeProjects.length) return
     const last = localStorage.getItem(LAST_PROJECT_KEY)
     setProject((activeProjects.find((p) => p.id === last) ?? activeProjects[0]).id)
-  }, [projectId, activeProjects, setProject])
+  }, [projectId, wantsNewProject, activeProjects, setProject])
 
   useEffect(() => {
     if (!projectId) return
@@ -204,6 +211,7 @@ export default function ProjectView() {
       await reloadWorkspace()
       setNewProject(null)
       setProject(p.id)
+      router.refresh() // nav project list
     } catch (e) {
       setMsg((e as Error).message)
     }
@@ -216,6 +224,7 @@ export default function ProjectView() {
       setRenaming(null)
       await reloadWorkspace()
       load()
+      router.refresh() // nav project list
     } catch (e) {
       setMsg((e as Error).message)
     }
@@ -229,6 +238,7 @@ export default function ProjectView() {
       localStorage.removeItem(LAST_PROJECT_KEY)
       await reloadWorkspace()
       router.replace(pathname)
+      router.refresh() // nav project list
     } catch (e) {
       setMsg((e as Error).message)
     }
@@ -278,24 +288,19 @@ export default function ProjectView() {
               className="flex-1 border border-gray-300 rounded-md px-3 py-2 text-sm"
             />
             <button className="px-3 py-2 rounded-md bg-blue-600 text-white text-sm">Create</button>
-            <button type="button" className="px-3 py-2 rounded-md text-sm text-gray-700 hover:bg-gray-200" onClick={() => setNewProject(null)}>
+            <button
+              type="button"
+              className="px-3 py-2 rounded-md text-sm text-gray-700 hover:bg-gray-200"
+              onClick={() => {
+                setNewProject(null)
+                if (wantsNewProject) router.replace(pathname)
+              }}
+            >
               Cancel
             </button>
           </form>
         ) : (
-          <select
-            value={projectId ?? ''}
-            onChange={(e) => (e.target.value === '__new' ? setNewProject('') : setProject(e.target.value))}
-            className="flex-1 min-w-0 sm:flex-none sm:min-w-[16rem] border border-gray-300 rounded-md px-3 py-2 text-base font-semibold bg-white"
-            aria-label="Project"
-          >
-            {activeProjects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-            <option value="__new">＋ New project…</option>
-          </select>
+          <span className="flex-1" />
         )}
         <select
           value={filter}

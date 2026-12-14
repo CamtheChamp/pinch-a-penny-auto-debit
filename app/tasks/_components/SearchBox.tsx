@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { api } from './api'
 import { useTasks } from './context'
 import type { TaskItem } from './types'
@@ -16,6 +17,14 @@ export default function SearchBox() {
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
+  const router = useRouter()
+
+  function seeAll() {
+    const term = q.trim()
+    if (!term) return
+    setOpen(false)
+    router.push('/tasks/search?q=' + encodeURIComponent(term))
+  }
 
   useEffect(() => {
     const term = q.trim()
@@ -27,7 +36,7 @@ export default function SearchBox() {
     const ctrl = { cancelled: false }
     const t = setTimeout(async () => {
       try {
-        const r = await api<{ results: TaskItem[] }>(`/api/tasks/search?q=${encodeURIComponent(term)}`)
+        const r = await api<{ results: TaskItem[] }>(`/api/tasks/search?limit=8&q=${encodeURIComponent(term)}`)
         if (!ctrl.cancelled) setResults(r.results)
       } catch {
         if (!ctrl.cancelled) setResults([])
@@ -61,7 +70,10 @@ export default function SearchBox() {
             setOpen(true)
           }}
           onFocus={() => setOpen(true)}
-          onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setOpen(false)
+            else if (e.key === 'Enter') seeAll()
+          }}
           placeholder="Search name, phone, address…"
           className="flex-1 py-2 text-sm outline-none bg-transparent min-w-0"
         />
@@ -89,6 +101,11 @@ export default function SearchBox() {
               </div>
             </button>
           ))}
+          {results && results.length > 0 && (
+            <button type="button" onClick={seeAll} className="w-full text-left px-4 py-2.5 text-sm text-blue-700 font-medium hover:bg-gray-50">
+              See all results
+            </button>
+          )}
         </div>
       )}
     </div>

@@ -42,7 +42,7 @@ export interface TaskItem {
   updated_at: string
   comment_count?: number
   attachment_count?: number
-  matched?: 'task' | 'comment'
+  matched?: 'task' | 'title' | 'notes' | 'comment' | null
 }
 
 export interface TaskFull extends TaskItem {

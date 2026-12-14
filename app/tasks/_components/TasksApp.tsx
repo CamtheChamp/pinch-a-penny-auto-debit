@@ -12,6 +12,7 @@ import ProjectView from './ProjectView'
 import MyTasksView from './MyTasksView'
 import TaskDetail from './TaskDetail'
 import MembersSettings from './MembersSettings'
+import SearchView from './SearchView'
 
 interface WorkspacePayload {
   workspace: WorkspaceInfo
@@ -20,7 +21,7 @@ interface WorkspacePayload {
   today: string
 }
 
-export type TasksView = 'project' | 'my' | 'settings'
+export type TasksView = 'project' | 'my' | 'settings' | 'search'
 
 export default function TasksApp({ view }: { view: TasksView }) {
   const router = useRouter()
@@ -91,41 +92,20 @@ export default function TasksApp({ view }: { view: TasksView }) {
     return <div className="text-sm text-gray-500 py-8 text-center">Loading tasks…</div>
   }
 
-  const tab = (href: string, label: string, active: boolean) => (
-    <Link
-      href={href}
-      className={`px-3 py-1.5 rounded-md text-sm font-medium whitespace-nowrap ${
-        active ? 'bg-blue-600 text-white' : 'text-gray-700 hover:bg-gray-200'
-      }`}
-    >
-      {label}
-    </Link>
-  )
-
   return (
     <TasksContext.Provider value={ctx}>
       <div className="-mt-4 sm:mt-0">
-        <div className="flex flex-wrap items-center gap-2 mb-4">
-          <nav className="flex items-center gap-1">
-            {tab('/tasks/my', 'My Tasks', view === 'my')}
-            {tab('/tasks', 'Projects', view === 'project')}
-          </nav>
-          <div className="flex-1 min-w-[12rem] order-last sm:order-none basis-full sm:basis-auto">
+        {/* My Tasks, projects and Members live in the left nav. */}
+        {view !== 'search' && (
+          <div className="mb-4">
             <SearchBox />
           </div>
-          <Link
-            href="/tasks/settings"
-            aria-label="Members and settings"
-            title="Members and settings"
-            className={`p-2 rounded-md ml-auto sm:ml-0 ${view === 'settings' ? 'bg-blue-600 text-white' : 'text-gray-600 hover:bg-gray-200'}`}
-          >
-            <Icon className="w-5 h-5">{icons.gear}</Icon>
-          </Link>
-        </div>
+        )}
 
         {view === 'project' && <ProjectView />}
         {view === 'my' && <MyTasksView />}
         {view === 'settings' && <MembersSettings />}
+        {view === 'search' && <SearchView />}
       </div>
 
       {taskId && <TaskDetail key={taskId} id={taskId} onClose={() => openTask(null)} />}

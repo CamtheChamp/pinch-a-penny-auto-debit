@@ -328,3 +328,232 @@ export function isAttachmentPathFor(path: unknown, workspaceId: string, taskId: 
 export function isImageMime(mime: string | null | undefined): boolean {
   return !!mime && /^image\/(jpeg|png|gif|webp|heic|heif|avif)$/i.test(mime)
 }
+
+// ---------------------------------------------------------------- advanced search
+
+export type SearchStatus = 'open' | 'completed' | 'all'
+export type SearchDuePreset = 'overdue' | 'today' | 'this_week' | 'no_date'
+export type SearchSubtask = 'include' | 'exclude' | 'only'
+export type SearchSort = 'relevance' | 'due' | 'created' | 'modified' | 'completed'
+
+export const SEARCH_DEFAULT_LIMIT = 25
+export const SEARCH_MAX_LIMIT = 100
+
+export interface SearchFilters {
+  q: string
+  projectIds: string[]
+  sectionId: string | null
+  /** member id | 'me' | 'none' */
+  assignee: string | null
+  /** member id | 'me' */
+  createdBy: string | null
+  follower: string | null
+  commentedBy: string | null
+  status: SearchStatus
+  dueFrom: string | null
+  dueTo: string | null
+  due: SearchDuePreset | null
+  completedFrom: string | null
+  completedTo: string | null
+  createdFrom: string | null
+  createdTo: string | null
+  /** true = only with, false = only without, null = either */
+  hasAttachments: boolean | null
+  subtask: SearchSubtask
+  sort: SearchSort
+  dir: 'asc' | 'desc' | null
+  limit: number
+  offset: number
+}
+
+export type SearchParseResult = { ok: true; filters: SearchFilters } | { ok: false; error: string }
+
+interface ParamSource {
+  get(name: string): string | null
+  getAll(name: string): string[]
+}
+
+const DUE_PRESETS: SearchDuePreset[] = ['overdue', 'today', 'this_week', 'no_date']
+const SORTS: SearchSort[] = ['relevance', 'due', 'created', 'modified', 'completed']
+
+/** Validates the /api/tasks/search querystring. Pure: 'me' stays 'me' (the route resolves it). */
+export function parseSearchFilters(p: ParamSource): SearchParseResult {
+  const fail = (error: string): SearchParseResult => ({ ok: false, error })
+  const str = (k: string) => {
+    const v = p.get(k)?.trim()
+    return v ? v : null
+  }
+
+  const uuidParam = (k: string, allow: string[] = []): string | null | false => {
+    const v = str(k)
+    if (v === null) return null
+    if (allow.includes(v) || isUuid(v)) return v
+    return false
+  }
+  const ymdParam = (k: string): string | null | false => {
+    const v = str(k)
+    if (v === null) return null
+    return isYmd(v) ? v : false
+  }
+  const enumParam = <T extends string>(k: string, allowed: readonly T[], dflt: T | null): T | null | false => {
+    const v = str(k)
+    if (v === null) return dflt
+    return (allowed as readonly string[]).includes(v) ? (v as T) : false
+  }
+
+  const projectIds: string[] = []
+  for (const raw of p.getAll('project_id')) {
+    for (const part of raw.split(',')) {
+      const v = part.trim()
+      if (!v) continue
+      if (!isUuid(v)) return fail('project_id must be a UUID')
+      if (!projectIds.includes(v)) projectIds.push(v)
+    }
+  }
+  if (projectIds.length > 50) return fail('Too many projects')
+
+  const sectionId = uuidParam('section_id')
+  if (sectionId === false) return fail('section_id must be a UUID')
+  const assignee = uuidParam('assignee', ['me', 'none'])
+  if (assignee === false) return fail("assignee must be a member id, 'me' or 'none'")
+  const createdBy = uuidParam('created_by', ['me'])
+  if (createdBy === false) return fail("created_by must be a member id or 'me'")
+  const follower = uuidParam('follower', ['me'])
+  if (follower === false) return fail("follower must be a member id or 'me'")
+  const commentedBy = uuidParam('commented_by', ['me'])
+  if (commentedBy === false) return fail("commented_by must be a member id or 'me'")
+
+  const status = enumParam<SearchStatus>('status', ['open', 'completed', 'all'], 'all')
+  if (status === false || status === null) return fail('status must be open, completed or all')
+  const due = enumParam<SearchDuePreset>('due', DUE_PRESETS, null)
+  if (due === false) return fail('due must be overdue, today, this_week or no_date')
+  const subtask = enumParam<SearchSubtask>('is_subtask', ['include', 'exclude', 'only'], 'include')
+  if (subtask === false || subtask === null) return fail('is_subtask must be include, exclude or only')
+  const sort = enumParam<SearchSort>('sort', SORTS, null)
+  if (sort === false) return fail('Unknown sort')
+  const dir = enumParam<'asc' | 'desc'>('dir', ['asc', 'desc'], null)
+  if (dir === false) return fail('dir must be asc or desc')
+
+  const dates: Record<string, string | null> = {}
+  for (const k of ['due_from', 'due_to', 'completed_from', 'completed_to', 'created_from', 'created_to']) {
+    const v = ymdParam(k)
+    if (v === false) return fail(`${k} must be a YYYY-MM-DD date`)
+    dates[k] = v
+  }
+
+  let hasAttachments: boolean | null = null
+  const ha = str('has_attachments')
+  if (ha !== null) {
+    if (ha === 'true' || ha === '1') hasAttachments = true
+    else if (ha === 'false' || ha === '0') hasAttachments = false
+    else return fail('has_attachments must be true or false')
+  }
+
+  const limitRaw = str('limit')
+  let limit = SEARCH_DEFAULT_LIMIT
+  if (limitRaw !== null) {
+    const n = Number(limitRaw)
+    if (!Number.isInteger(n) || n < 1) return fail('limit must be a positive integer')
+    limit = Math.min(n, SEARCH_MAX_LIMIT)
+  }
+  const offsetRaw = str('offset')
+  let offset = 0
+  if (offsetRaw !== null) {
+    const n = Number(offsetRaw)
+    if (!Number.isInteger(n) || n < 0 || n > 100_000) return fail('offset must be a non-negative integer')
+    offset = n
+  }
+
+  const q = (p.get('q') ?? '').trim().replace(/\s+/g, ' ').slice(0, 200)
+
+  return {
+    ok: true,
+    filters: {
+      q,
+      projectIds,
+      sectionId,
+      assignee,
+      createdBy,
+      follower,
+      commentedBy,
+      status,
+      dueFrom: dates.due_from,
+      dueTo: dates.due_to,
+      due,
+      completedFrom: dates.completed_from,
+      completedTo: dates.completed_to,
+      createdFrom: dates.created_from,
+      createdTo: dates.created_to,
+      hasAttachments,
+      subtask,
+      sort: sort ?? (q ? 'relevance' : 'modified'),
+      dir,
+      limit,
+      offset,
+    },
+  }
+}
+
+/** Due-date window for a preset (inclusive bounds); this_week runs through Sunday. */
+export function resolveDuePreset(
+  preset: SearchDuePreset,
+  today: string,
+): { from: string | null; to: string | null; noDate: boolean; openOnly: boolean } {
+  switch (preset) {
+    case 'overdue':
+      return { from: null, to: addDays(today, -1), noDate: false, openOnly: true }
+    case 'today':
+      return { from: today, to: today, noDate: false, openOnly: false }
+    case 'this_week': {
+      const [y, m, d] = today.split('-').map(Number)
+      const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay() // 0 = Sunday
+      return { from: today, to: addDays(today, (7 - dow) % 7), noDate: false, openOnly: false }
+    }
+    case 'no_date':
+      return { from: null, to: null, noDate: true, openOnly: false }
+  }
+}
+
+/** ISO instant of 00:00 store-time on a calendar day (handles EST/EDT). */
+export function storeDayStartIso(ymd: string, timeZone = 'America/New_York'): string {
+  for (const off of ['-04:00', '-05:00']) {
+    const d = new Date(`${ymd}T00:00:00${off}`)
+    if (todayInStoreTz(d, timeZone) === ymd && todayInStoreTz(new Date(d.getTime() - 1), timeZone) !== ymd) return d.toISOString()
+  }
+  return new Date(`${ymd}T00:00:00-05:00`).toISOString()
+}
+
+/** Words/phrases to look for when highlighting and building snippets. */
+export function searchTerms(q: string): string[] {
+  const clean = q.trim().replace(/\s+/g, ' ')
+  if (clean.length < 2) return []
+  // Anything with a digit (phone, address) is matched as one literal phrase.
+  if (/\d/.test(clean)) return [clean]
+  const words = clean
+    .split(' ')
+    .map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''))
+    .filter((w) => w.length >= 2)
+  return [...new Set(words)].slice(0, 8)
+}
+
+/** Position of the first term occurrence (case-insensitive), or -1. */
+export function findTerm(text: string, terms: string[]): { index: number; length: number } | null {
+  const lower = text.toLowerCase()
+  let best: { index: number; length: number } | null = null
+  for (const t of terms) {
+    const i = lower.indexOf(t.toLowerCase())
+    if (i >= 0 && (!best || i < best.index)) best = { index: i, length: t.length }
+  }
+  return best
+}
+
+/** A short excerpt of text around the first match (or the start when nothing matches). */
+export function buildSnippet(text: string | null | undefined, terms: string[], radius = 60): string | null {
+  if (!text) return null
+  const flat = text.replace(/\s+/g, ' ').trim()
+  if (!flat) return null
+  const hit = findTerm(flat, terms)
+  const start = hit ? Math.max(0, hit.index - radius) : 0
+  const end = Math.min(flat.length, (hit ? hit.index + hit.length : 0) + radius * 2 - (hit ? radius : 0))
+  return `${start > 0 ? '…' : ''}${flat.slice(start, end)}${end < flat.length ? '…' : ''}`
+}

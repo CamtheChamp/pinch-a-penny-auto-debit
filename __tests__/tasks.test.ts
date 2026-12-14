@@ -1,5 +1,6 @@
 import {
   addDays,
+  buildSnippet,
   completeTask,
   dueStatus,
   escapeLike,
@@ -8,6 +9,10 @@ import {
   isAttachmentPathFor,
   isRecurrenceRule,
   isYmd,
+  parseSearchFilters,
+  resolveDuePreset,
+  searchTerms,
+  storeDayStartIso,
   planSearch,
   positionAtEnd,
   positionBetween,
@@ -227,5 +232,75 @@ describe('isAttachmentPathFor', () => {
     expect(isAttachmentPathFor(`${WS}/${TASK}/../x.jpg`, WS, TASK)).toBe(false)
     expect(isAttachmentPathFor(`${WS}/${TASK}/sub/x.jpg`, WS, TASK)).toBe(false)
     expect(isAttachmentPathFor(42, WS, TASK)).toBe(false)
+  })
+})
+
+describe('parseSearchFilters', () => {
+  const parse = (qs: string) => parseSearchFilters(new URLSearchParams(qs))
+  it('applies defaults', () => {
+    const r = parse('')
+    expect(r.ok && r.filters).toMatchObject({ status: 'all', subtask: 'include', sort: 'modified', limit: 25, offset: 0, projectIds: [] })
+  })
+  it('defaults to relevance sort with text', () => {
+    const r = parse('q=%20%20smith%20%20pool')
+    expect(r.ok && r.filters.q).toBe('smith pool')
+    expect(r.ok && r.filters.sort).toBe('relevance')
+  })
+  it('accepts combined valid filters', () => {
+    const r = parse(`project_id=${WS},${TASK}&assignee=me&follower=${TASK}&status=open&due=overdue&created_from=2026-01-05&has_attachments=false&is_subtask=only&sort=due&limit=500&offset=10`)
+    expect(r.ok).toBe(true)
+    if (r.ok) {
+      expect(r.filters.projectIds).toEqual([WS, TASK])
+      expect(r.filters.assignee).toBe('me')
+      expect(r.filters.hasAttachments).toBe(false)
+      expect(r.filters.limit).toBe(100)
+      expect(r.filters.offset).toBe(10)
+    }
+  })
+  it.each([
+    'project_id=nope', 'assignee=bob', 'created_by=none', 'status=done', 'due=soon', 'due_from=2026-02-30',
+    'is_subtask=maybe', 'sort=random', 'has_attachments=yes', 'limit=0', 'limit=abc', 'offset=-1', 'section_id=1',
+  ])('rejects %s', (qs) => {
+    expect(parse(qs).ok).toBe(false)
+  })
+})
+
+describe('resolveDuePreset', () => {
+  it('overdue ends yesterday and is open only', () => {
+    expect(resolveDuePreset('overdue', '2026-06-10')).toEqual({ from: null, to: '2026-06-09', noDate: false, openOnly: true })
+  })
+  it('this_week runs through Sunday', () => {
+    // 2026-06-10 is a Wednesday
+    expect(resolveDuePreset('this_week', '2026-06-10').to).toBe('2026-06-14')
+    expect(resolveDuePreset('this_week', '2026-06-14').to).toBe('2026-06-14')
+  })
+  it('no_date flags null due dates', () => {
+    expect(resolveDuePreset('no_date', '2026-06-10').noDate).toBe(true)
+  })
+})
+
+describe('storeDayStartIso', () => {
+  it('uses EDT in summer and EST in winter', () => {
+    expect(storeDayStartIso('2026-07-01')).toBe('2026-07-01T04:00:00.000Z')
+    expect(storeDayStartIso('2026-01-15')).toBe('2026-01-15T05:00:00.000Z')
+  })
+})
+
+describe('search terms and snippets', () => {
+  it('splits words but keeps digit queries whole', () => {
+    expect(searchTerms('Smith, pool!')).toEqual(['Smith', 'pool'])
+    expect(searchTerms('407-383-9071')).toEqual(['407-383-9071'])
+    expect(searchTerms('a')).toEqual([])
+  })
+  it('builds a snippet around the match', () => {
+    const text = 'x'.repeat(200) + ' call Smith about the filter ' + 'y'.repeat(200)
+    const s = buildSnippet(text, ['smith'])!
+    expect(s).toContain('Smith')
+    expect(s.startsWith('…') && s.endsWith('…')).toBe(true)
+    expect(s.length).toBeLessThan(200)
+  })
+  it('returns the start of the text when nothing matches, null when empty', () => {
+    expect(buildSnippet('short note', ['zzz'])).toBe('short note')
+    expect(buildSnippet('  ', ['a'])).toBeNull()
   })
 })

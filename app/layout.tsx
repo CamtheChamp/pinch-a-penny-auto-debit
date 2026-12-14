@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from 'next'
 import './globals.css'
-import NavRail from '@/app/components/NavRail'
+import NavRail, { type NavProject } from '@/app/components/NavRail'
 import UserMenu from '@/app/components/UserMenu'
 import { getServerSupabase } from '@/lib/supabase-server'
 import { getActiveWorkspace, hasAccountingAccess } from '@/lib/workspace'
@@ -22,6 +22,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   let userEmail: string | null = null
   let accountingEnabled = false
   let tasksEnabled = false
+  let projects: NavProject[] = []
   try {
     const supabase = await getServerSupabase()
     const { data: { user } } = await supabase.auth.getUser()
@@ -33,6 +34,17 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       ])
       accountingEnabled = accounting
       tasksEnabled = workspace !== null
+      if (workspace) {
+        // Open projects for the nav's Tasks section (same order as the project list).
+        const { data } = await supabase
+          .from('task_projects')
+          .select('id, name')
+          .eq('workspace_id', workspace.id)
+          .eq('archived', false)
+          .order('position', { ascending: true })
+          .order('name', { ascending: true })
+        projects = (data ?? []) as NavProject[]
+      }
     }
   } catch {
     // Public pages (e.g. /eula, /privacy) render through this same layout
@@ -58,7 +70,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         </header>
 
         <div className="flex flex-col md:flex-row min-h-[calc(100vh-56px)]">
-          {userEmail && <NavRail accountingEnabled={accountingEnabled} tasksEnabled={tasksEnabled} />}
+          {userEmail && <NavRail accountingEnabled={accountingEnabled} tasksEnabled={tasksEnabled} projects={projects} />}
           <div className="flex-1 flex flex-col min-w-0">
             <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8">{children}</main>
             <footer className="border-t border-gray-200 py-4 text-center text-xs text-gray-400">
