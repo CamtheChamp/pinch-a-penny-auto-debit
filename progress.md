@@ -148,7 +148,7 @@ No one has checked these signed-in screens in production. Automated checks were 
 ## 6. Environment, deploy and gotchas
 
 **Supabase:** project `qonhadvvgfegdituotbw`.
-- It is **shared with an unrelated app** (a StrongLifts tracker: table `user_state`, its own Site URL). Never touch that app's tables or settings.
+- Since 2026-12-19 it is **Pinch A Penny-only**. It used to be shared with an unrelated StrongLifts 5x5 tracker (table `public.user_state`); on 2026-12-19 that tracker moved its cloud sync to the Jupiter Supabase project (`fitness.user_state`) and `public.user_state` was dropped from this project. A leftover StrongLifts redirect URL may still be listed under Authentication → URL Configuration until the owner removes it in the dashboard.
 - Other projects in the same org are out of scope.
 - The Supabase CLI isn't installed locally. Migrations so far were applied through an MCP connector. Use the dashboard SQL editor or the CLI.
 - Keep `supabase/migrations/` as the source of truth, and keep numbering sequential: next is `009`.
