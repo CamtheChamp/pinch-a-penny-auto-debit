@@ -13,7 +13,7 @@ Patio & Spa Store #144; that store's data now lives under its own account like a
 - **Framework**: Next.js 16 (App Router), TypeScript, React 19
 - **Styling**: Tailwind CSS v4 — use `@import "tailwindcss"` in globals.css, `@tailwindcss/postcss` in postcss.config.mjs. Theme colors/fonts/radius overridden via `@theme` in `app/globals.css` (Fluent/SharePoint-style palette) — change the look by editing those tokens, not per-component classes.
 - **Auth**: Supabase Auth, Google OAuth provider, via `@supabase/ssr`. Invite-only — enforced by an `ALLOWED_EMAILS` allowlist checked in `app/auth/callback/route.ts`.
-- **Database**: Supabase (Postgres) — project "CamtheChamp's Project" (`qonhadvvgfegdituotbw`), region us-west-2. RLS **enabled** on all 9 accounting tables (per-user) and on every workspace/task table (per-workspace, migration 007).
+- **Database**: Supabase (Postgres) — project "CamtheChamp's Project" (`qonhadvvgfegdituotbw`), region us-west-2, used only by Pinch A Penny since 2026-12-19 (the StrongLifts tracker that shared it moved to the Jupiter project that day). RLS **enabled** on all 9 accounting tables (per-user) and on every workspace/task table (per-workspace, migration 007).
 - **ORM**: `@supabase/supabase-js`, accessed via per-request clients in `lib/supabase-server.ts` (server) / `lib/supabase-browser.ts` (browser) — see Multi-Tenancy section below.
 - **PDF extraction**: `unpdf` (serverless-safe pdfjs wrapper — NOT pdf-parse, NOT pdfjs-dist directly)
 - **Testing**: Jest + ts-jest, config in `jest.config.js` (CommonJS — ts-node not installed)
@@ -31,7 +31,7 @@ Every user-scoped table has a `user_id` column, NOT NULL, with an RLS policy gat
 
 The highest-risk spot for a missed filter is anything that looks up a record by something OTHER than its own id (e.g. matching a report by run date, or a QBO connection by realm) — those are exactly the queries that silently leak across tenants if the `user_id` filter is forgotten. `lib/report-chain.ts`'s `findUploadIdByRunDate` and everything in `lib/qbo-auth.ts` are the two places this bit us during the original migration; both now take/use a `userId` parameter explicitly.
 
-New users are seeded with their own copy of the 7 default `accounting_mappings` rows via a Postgres trigger (`seed_default_mappings()`, migration 004) on `auth.users` insert — not application code. If a Google identity already existed in this Supabase project (e.g. from a different app sharing the same project), no insert fires and no seed happens; backfill manually if that occurs.
+New users are seeded with their own copy of the 7 default `accounting_mappings` rows via a Postgres trigger (`seed_default_mappings()`, migration 004) on `auth.users` insert — not application code. If a Google identity already existed in this Supabase project, no insert fires and no seed happens; backfill manually if that occurs. This still applies to the owner's account, which existed before Pinch A Penny from the StrongLifts tracker that shared this project until 2026-12-19.
 
 ### Workspaces & Tasks tenancy (read this before touching any `task_*` / `workspace_*` query)
 The Tasks module (Asana replacement, migration `007_workspaces_tasks.sql`) uses a **second, different** tenancy model. The 9 accounting tables above stay per-user; task data is **shared** by every active member of a workspace (~10 store staff in one workspace).
